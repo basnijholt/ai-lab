@@ -1,5 +1,11 @@
 #!/run/current-system/sw/bin/bash
 set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+if [[ -z "${IN_NIX_SHELL:-}" ]]; then
+    printf -v cmd '%q ' exec "$repo/scripts/prepare-strata-qwen4.sh" "$@"
+    exec nix-shell -I nixpkgs=flake:nixpkgs "$repo/shell.nix" --run "$cmd"
+fi
+
 hf= out=/var/lib/strata/models/qwen4-35b-a3b force=0
 usage() { echo "Usage: ${0##*/} [--force] [--hf-dir DIR] [--out-dir DIR]"; }
 die() { echo "$*" >&2; exit 1; }
@@ -12,7 +18,7 @@ while (($#)); do
         *) die "Unknown option: $1 (see --help)" ;;
     esac
 done
-terminal=$(cd -- "$(dirname -- "$0")/../external/Strata/terminal" && pwd -P)
+terminal="$repo/external/Strata/terminal"
 py="$terminal/../.venv/bin/python"
 [[ -x "$py" ]] || die 'Run just build-strata first.'
 export PYTHONPATH="$terminal${PYTHONPATH:+:$PYTHONPATH}"
