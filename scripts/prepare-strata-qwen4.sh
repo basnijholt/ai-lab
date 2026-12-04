@@ -35,16 +35,21 @@ for i in "${!names[@]}"; do
     [[ ! -L "$link" || "$link" -ef "$source" || $force == 1 ]] || die "$link points to another snapshot; use --force."
 done
 tmp=$(mktemp -d .prepare-XXXXXXXX); trap 'rm -rf -- "$tmp"' EXIT
-if ((force)) || ! complete . trunk40.gguf; then
-    run qwen4_split_gguf.py --gguf "$hf/${inputs[0]}" --out "$tmp/trunk40.gguf"
-    mv -fT -- "$tmp/trunk40.gguf" trunk40.gguf
+trunk=trunk40.gguf
+if ((force)) || ! complete . "$trunk"; then
+    trunk="$tmp/trunk40.gguf"
+    run qwen4_split_gguf.py --gguf "$hf/${inputs[0]}" --out "$trunk"
 fi
-for i in "${!names[@]}"; do ln -sfnT -- "$(realpath -- "$hf/${inputs[i]}")" "${names[i]}"; done
-if ((force)) || ! complete pack dense.bin index.txt native_experts.txt conversions.json compat-bf16.json tokenizer/{vocab.json,chat_template.jinja,merges.txt,token_type.json,tokenizer.json} || [[ trunk40.gguf -nt pack/index.txt ]]; then
-    run iq_pack.py --gguf "$PWD/trunk40.gguf" --out "$tmp/pack" --compat-bf16
+if [[ "$trunk" != trunk40.gguf ]] || ! complete pack dense.bin index.txt native_experts.txt conversions.json compat-bf16.json tokenizer/{vocab.json,chat_template.jinja,merges.txt,token_type.json,tokenizer.json} || [[ trunk40.gguf -nt pack/index.txt ]]; then
+    run iq_pack.py --gguf "$PWD/$trunk" --out "$tmp/pack" --compat-bf16
+    if [[ "$trunk" != trunk40.gguf ]]; then
+        "$py" -c 'import json, sys; from pathlib import Path; p = Path(sys.argv[1]); data = json.loads(p.read_text(encoding="utf-8")); data["source"] = sys.argv[2]; p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")' "$tmp/pack/compat-bf16.json" "$PWD/trunk40.gguf"
+        mv -fT -- "$trunk" trunk40.gguf
+    fi
     rm -rf -- pack
     mv -T -- "$tmp/pack" pack
 fi
+for i in "${!names[@]}"; do ln -sfnT -- "$(realpath -- "$hf/${inputs[i]}")" "${names[i]}"; done
 if ((force)) || ! complete . expert-profile-40x256.bin; then
     "$py" -c 'from strata_control import qwen4_family as q; q.write_uniform_profile(q.GGUF_PROFILE_FILE)'
 fi
