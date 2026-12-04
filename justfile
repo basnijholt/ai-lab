@@ -136,7 +136,8 @@ deploy-strata profile="/var/lib/strata/current":
     printf '#!/run/current-system/sw/bin/bash\nexec %q "$@"\n' "$PWD/scripts/prepare-strata-qwen4.sh" > "$bin/strata-prepare-qwen4"
     printf '#!/run/current-system/sw/bin/bash\nrepo=%q\n' "$PWD" > "$bin/strata-qwen4-server"
     cat >> "$bin/strata-qwen4-server" <<'SH'
-    export STRATA_INLINE_IMAGES_ONLY=1
+    git -C "$repo/external/Strata" apply --reverse --check "$repo/strata/strata.patch" 2>/dev/null || { echo "Strata patch is not applied; run just build-strata." >&2; exit 1; }
+    export STRATA_INLINE_IMAGES_ONLY=1 STRATA_LOCK_CONFIG=1
     printf -v cmd '%q ' exec "$repo/external/Strata/.venv/bin/python" "$repo/external/Strata/terminal/serve/server.py" --engine strata --config "$repo/strata/qwen4-35b-a3b.json" "$@"
     exec nix-shell -I nixpkgs=flake:nixpkgs "$repo/shell.nix" --run "$cmd"
     SH

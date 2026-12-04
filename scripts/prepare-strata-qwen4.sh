@@ -41,7 +41,9 @@ if ((force)) || ! complete . trunk40.gguf; then
 fi
 for i in "${!names[@]}"; do ln -sfnT -- "$(realpath -- "$hf/${inputs[i]}")" "${names[i]}"; done
 if ((force)) || ! complete pack dense.bin index.txt native_experts.txt conversions.json compat-bf16.json tokenizer/{vocab.json,chat_template.jinja,merges.txt,token_type.json,tokenizer.json} || [[ trunk40.gguf -nt pack/index.txt ]]; then
-    run iq_pack.py --gguf "$PWD/trunk40.gguf" --out pack --compat-bf16
+    run iq_pack.py --gguf "$PWD/trunk40.gguf" --out "$tmp/pack" --compat-bf16
+    rm -rf -- pack
+    mv -T -- "$tmp/pack" pack
 fi
 if ((force)) || ! complete . expert-profile-40x256.bin; then
     "$py" -c 'from strata_control import qwen4_family as q; q.write_uniform_profile(q.GGUF_PROFILE_FILE)'
@@ -50,5 +52,7 @@ if ((force)) || ! complete mtp-rt dense.bin dense.txt experts.bin experts.txt; t
     mtp_repo=$("$py" -c 'from strata_control import qwen4_family as q; print(f"https://huggingface.co/{q.MTP_REPO}/resolve/{q.HF_REVISION}/")')
     run mtp_fetch.py fetch --repo "$mtp_repo" --out "$tmp/bf16"
     run mtp_pack.py --src "$tmp/bf16" --experts q8_0 --out "$tmp/mtp.gguf"
-    run mtp_rt.py --gguf "$tmp/mtp.gguf" --out mtp-rt
+    run mtp_rt.py --gguf "$tmp/mtp.gguf" --out "$tmp/mtp-rt"
+    rm -rf -- mtp-rt
+    mv -T -- "$tmp/mtp-rt" mtp-rt
 fi

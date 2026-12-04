@@ -22,7 +22,7 @@ index 71186b6b9..f0a797953 100644
 +            gguf = qwen4_family.is_gguf_build(build)
              if gguf:                                                    # the plain start has --spec 2 (a native pack needs >= 2); with the drafter it is --spec K --spec-min-p 0.5
 diff --git a/terminal/serve/server.py b/terminal/serve/server.py
-index 1091a016c..bc9068a46 100644
+index 1091a016c..a630a90c5 100644
 --- a/terminal/serve/server.py
 +++ b/terminal/serve/server.py
 @@ -3653,2 +3653,4 @@ class Vision:
@@ -35,3 +35,9 @@ index 1091a016c..bc9068a46 100644
 +        if os.environ.get("STRATA_INLINE_IMAGES_ONLY") == "1":
 +            raise ValueError("only inline data: image URLs are allowed")
          too_big = f"the image URL's file is over {IMAGE_URL_MAX >> 20} MiB"
+@@ -8671,2 +8675,5 @@ def make_handler(svc: Service):
+             /settings (the key is checked before); every other key of the file stays as it is."""
++            if os.environ.get("STRATA_LOCK_CONFIG") == "1":
++                self._json(403, {"error": {"type": "invalid_request_error", "message": "run config edits are disabled"}})
++                return
+             body = self._body()
