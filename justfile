@@ -96,6 +96,34 @@ start-faster-whisper:
     nix-shell --run "uv run --script external/agent-cli/scripts/run_faster_whisper_server.py --device cuda --compute-type float16"
 
 # ==========================================
+# Strata
+# ==========================================
+
+[positional-arguments]
+deploy-strata profile="/var/lib/strata/current":
+    #!/bin/sh -eu
+    profile="$1"
+    parent=$(dirname -- "$profile")
+    if [ ! -d "$parent" ]; then
+        echo "Profile directory $parent does not exist (dotfiles tmpfiles creates /var/lib/strata)." >&2
+        exit 1
+    fi
+    out=$(nix-build strata --no-out-link --cores 8 --max-jobs 1)
+    nix-env -p "$profile" --set "$out"
+    echo "Deployed $profile -> $out"
+    if [ ! -f /var/lib/strata/models/qwen4-35b-a3b/trunk40.gguf ]; then
+        echo "Run just prepare-strata-qwen4 to prepare the model for the default profile."
+    fi
+    echo "If Qwen4 is already loaded in llama-swap, unload it to use the new package on the next load."
+
+[positional-arguments]
+prepare-strata-qwen4 *args:
+    /var/lib/strata/current/bin/strata-prepare-qwen4 "$@"
+
+test-strata:
+    pytest strata/test_prepare_qwen4.py
+
+# ==========================================
 # llama.cpp
 # ==========================================
 

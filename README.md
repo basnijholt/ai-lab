@@ -72,6 +72,16 @@ You can also target specific projects:
 *   **Kokoro:** `sync-kokoro`
 *   **Agent CLI:** `sync-agent-cli`
 
+### Strata
+
+On `pc`, Strata serves Qwen4-35B-A3B on two RTX 3090s with a 262K context.
+
+*   `just deploy-strata` builds Strata and pins it as a Nix profile at `/var/lib/strata/current`. The `dotfiles` NixOS config creates `/var/lib/strata` via tmpfiles.
+*   `just prepare-strata-qwen4` prepares model files from a cached Unsloth `UD-Q5_K_XL` snapshot and fetches the pinned MTP weights. Run `just prepare-strata-qwen4 --help` for options.
+*   `just test-strata` runs the preparation tests (requires `pytest`; no GPU or model files needed).
+
+If Qwen4 is already loaded in `llama-swap`, unload it so the next load uses the new package.
+
 ## ⚙️ Configuration
 
 > [!NOTE]
