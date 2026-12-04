@@ -1,0 +1,37 @@
+diff --git a/engine/src/program/generate.cpp b/engine/src/program/generate.cpp
+index d8fcd1e4f..b299eaf8b 100644
+--- a/engine/src/program/generate.cpp
++++ b/engine/src/program/generate.cpp
+@@ -1457,3 +1457,3 @@ void usage() {
+                  "                       when you give none) and the prompt does not use CPU experts\n"
+-                 "                       (STRATA_PREFILL_CPU_SHARE=0). Decode about 3% slower with the model mostly cached\n"
++                 "                       (STRATA_PREFILL_CPU_SHARE=0). Decode about 3%% slower with the model mostly cached\n"
+                  "  --gpu-stages         R0.9: capture the layer as three graphs (mixer / ffn+router / post)\n"
+diff --git a/terminal/serve/qwen4_kind.py b/terminal/serve/qwen4_kind.py
+index 71186b6b9..f0a797953 100644
+--- a/terminal/serve/qwen4_kind.py
++++ b/terminal/serve/qwen4_kind.py
+@@ -106,2 +106,4 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce:
+     build = qwen4_family.build_of_model_name(cfg.get("model_name"))
++    if build is None and "--native" in args:
++        build = qwen4_family.GGUF_BUILD
+     be = str(cfg.get("backend") or "cuda").lower()
+@@ -129,3 +131,3 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce:
+         else:
+-            gguf = qwen4_family.is_gguf_build(qwen4_family.build_of_model_name(cfg.get("model_name")))
++            gguf = qwen4_family.is_gguf_build(build)
+             if gguf:                                                    # the plain start has --spec 2 (a native pack needs >= 2); with the drafter it is --spec K --spec-min-p 0.5
+diff --git a/terminal/serve/server.py b/terminal/serve/server.py
+index 1091a016c..bc9068a46 100644
+--- a/terminal/serve/server.py
++++ b/terminal/serve/server.py
+@@ -3653,2 +3653,4 @@ class Vision:
+                 raise ValueError(f"the image's data: URL could not be read ({e})") from None
++        if os.environ.get("STRATA_INLINE_IMAGES_ONLY") == "1":
++            raise ValueError("only inline data: image URLs are allowed")
+         if source.startswith(("http://", "https://")):
+@@ -3673,2 +3675,4 @@ class Vision:
+         filled the memory.  One that cannot be read is a ValueError (a 400 that says so), not a dropped connection."""
++        if os.environ.get("STRATA_INLINE_IMAGES_ONLY") == "1":
++            raise ValueError("only inline data: image URLs are allowed")
+         too_big = f"the image URL's file is over {IMAGE_URL_MAX >> 20} MiB"

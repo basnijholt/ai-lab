@@ -1,0 +1,54 @@
+#!/run/current-system/sw/bin/bash
+set -euo pipefail
+hf= out=/var/lib/strata/models/qwen4-35b-a3b force=0
+usage() { echo "Usage: ${0##*/} [--force] [--hf-dir DIR] [--out-dir DIR]"; }
+die() { echo "$*" >&2; exit 1; }
+while (($#)); do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --force) force=1; shift ;;
+        --hf-dir) hf=${2:?--hf-dir needs a directory}; shift 2 ;;
+        --out-dir) out=${2:?--out-dir needs a directory}; shift 2 ;;
+        *) die "Unknown option: $1 (see --help)" ;;
+    esac
+done
+terminal=$(cd -- "$(dirname -- "$0")/../external/Strata/terminal" && pwd -P)
+py="$terminal/../.venv/bin/python"
+[[ -x "$py" ]] || die 'Run just build-strata first.'
+export PYTHONPATH="$terminal${PYTHONPATH:+:$PYTHONPATH}"
+run() { local tool=$1; shift; "$py" "$terminal/tools/$tool" "$@"; }
+complete() { local dir=$1 file; shift; for file; do [[ -f "$dir/$file" && -s "$dir/$file" ]] || return 1; done; }
+quant=UD-Q5_K_XL stem=Qwen4-35B-A3B-UD-Q5_K_XL
+inputs=("$quant/$stem-00001-of-00002.gguf" "$quant/$stem-00002-of-00002.gguf" mmproj-BF16.gguf)
+names=(source-trunk.gguf ple.gguf mmproj-BF16.gguf)
+if [[ -z "$hf" ]]; then
+    for d in "$HOME/.cache/huggingface/hub/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/"*; do
+        if complete "$d" "${inputs[@]}" && [[ -z "$hf" || "$d" -nt "$hf" ]]; then hf=$d; fi
+    done
+fi
+[[ -n "$hf" ]] && complete "$hf" "${inputs[@]}" || die "No complete $quant snapshot; specify --hf-dir."
+hf=$(realpath -- "$hf")
+mkdir -p -- "$out"; cd -- "$out"
+for i in "${!names[@]}"; do
+    link=${names[i]} source=$(realpath -- "$hf/${inputs[i]}")
+    [[ ! -e "$link" || -L "$link" ]] || die "Refusing to replace non-symlink $link"
+    [[ ! -L "$link" || "$link" -ef "$source" || $force == 1 ]] || die "$link points to another snapshot; use --force."
+done
+tmp=$(mktemp -d .prepare-XXXXXXXX); trap 'rm -rf -- "$tmp"' EXIT
+if ((force)) || ! complete . trunk40.gguf; then
+    run qwen4_split_gguf.py --gguf "$hf/${inputs[0]}" --out "$tmp/trunk40.gguf"
+    mv -fT -- "$tmp/trunk40.gguf" trunk40.gguf
+fi
+for i in "${!names[@]}"; do ln -sfnT -- "$(realpath -- "$hf/${inputs[i]}")" "${names[i]}"; done
+if ((force)) || ! complete pack dense.bin index.txt native_experts.txt conversions.json compat-bf16.json tokenizer/{vocab.json,chat_template.jinja,merges.txt,token_type.json,tokenizer.json} || [[ trunk40.gguf -nt pack/index.txt ]]; then
+    run iq_pack.py --gguf "$PWD/trunk40.gguf" --out pack --compat-bf16
+fi
+if ((force)) || ! complete . expert-profile-40x256.bin; then
+    "$py" -c 'from strata_control import qwen4_family as q; q.write_uniform_profile(q.GGUF_PROFILE_FILE)'
+fi
+if ((force)) || ! complete mtp-rt dense.bin dense.txt experts.bin experts.txt; then
+    mtp_repo=$("$py" -c 'from strata_control import qwen4_family as q; print(f"https://huggingface.co/{q.MTP_REPO}/resolve/{q.HF_REVISION}/")')
+    run mtp_fetch.py fetch --repo "$mtp_repo" --out "$tmp/bf16"
+    run mtp_pack.py --src "$tmp/bf16" --experts q8_0 --out "$tmp/mtp.gguf"
+    run mtp_rt.py --gguf "$tmp/mtp.gguf" --out mtp-rt
+fi

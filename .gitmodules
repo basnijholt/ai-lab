@@ -16,3 +16,6 @@
 [submodule "external/ComfyUI"]
 	path = external/ComfyUI
 	url = https://github.com/comfyanonymous/ComfyUI.git
+[submodule "external/Strata"]
+	path = external/Strata
+	url = https://github.com/Niko1221/Strata.git

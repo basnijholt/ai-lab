@@ -34,6 +34,7 @@ pkgs.mkShell {
     # System libraries (ComfyUI & others)
     stdenv.cc.cc.lib
     zlib
+    zstd
     libGL
     glib
     openssl
@@ -60,6 +61,7 @@ pkgs.mkShell {
         "/run/opengl-driver"
         pkgs.stdenv.cc.cc.lib
         pkgs.zlib
+        pkgs.zstd
         pkgs.cudaPackages.cudatoolkit
         pkgs.cudaPackages.cuda_cudart
         pkgs.cudaPackages.cudnn
@@ -79,6 +81,7 @@ pkgs.mkShell {
         pkgs.cudaPackages.cudatoolkit
         pkgs.cudaPackages.cuda_cudart
         pkgs.zlib
+        pkgs.zstd
         pkgs.openssl
       ]
     }:/run/opengl-driver/lib:$LIBRARY_PATH

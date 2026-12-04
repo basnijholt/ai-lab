@@ -14,6 +14,8 @@ All external projects are managed as git submodules in the `external/` directory
 *   **[Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI):** A Dockerized/FastAPI wrapper for the Kokoro TTS model.
 *   **[agent-cli](https://github.com/basnijholt/agent-cli):** CLI agent tool (used here for its `faster-whisper` server script).
 
+*   **[Strata](https://github.com/Niko1221/Strata):** CUDA inference runtime for Qwen4 on `pc`.
+
 ## 🛠️ Prerequisites
 
 *   **[Nix](https://nixos.org/download.html):** Required for the environment.
@@ -74,13 +76,12 @@ You can also target specific projects:
 
 ### Strata
 
-On `pc`, Strata serves Qwen4-35B-A3B on two RTX 3090s with a 262K context.
+*   `git submodule update --init external/Strata`, then `just build-strata` to build the CUDA engine and vision encoder (dual RTX 3090, 262K context).
+*   `just deploy-strata` links the build and installs launchers at `/var/lib/strata/current`; the `dotfiles` NixOS config creates its parent. Keep the checkout in place and unload Qwen4 in `llama-swap` before reloading it.
+*   `just prepare-strata-qwen4` prepares the cached Unsloth `UD-Q5_K_XL` model and fetches its pinned MTP weights. Pass `--help` for options.
+*   `just clean-strata` removes the builds; `just sync-strata` unapplies the local patch and pulls upstream `main`.
 
-*   `just deploy-strata` builds Strata and pins it as a Nix profile at `/var/lib/strata/current`. The `dotfiles` NixOS config creates `/var/lib/strata` via tmpfiles.
-*   `just prepare-strata-qwen4` prepares model files from a cached Unsloth `UD-Q5_K_XL` snapshot and fetches the pinned MTP weights. Run `just prepare-strata-qwen4 --help` for options.
-*   `just test-strata` runs the preparation tests (requires `pytest`; no GPU or model files needed).
-
-If Qwen4 is already loaded in `llama-swap`, unload it so the next load uses the new package.
+The `llama-swap` endpoint accepts only inline `data:` image URLs.
 
 ## ⚙️ Configuration
 

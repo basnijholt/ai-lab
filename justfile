@@ -68,6 +68,10 @@ install-bin:
     # Link Ollama binary
     fd --type x --absolute-path --max-depth 1 ollama external/ollama --exec ln -sf {} bin/ 2>/dev/null || true
 
+    for exe in external/Strata/{build-q4-lite/strata-qwen4-gguf,build-vision/bin/strata-vision}; do
+        if [ -x "$exe" ]; then ln -sf -- "$(realpath -- "$exe")" bin/; fi
+    done
+
 
 # ==========================================
 # Agent CLI
@@ -99,29 +103,55 @@ start-faster-whisper:
 # Strata
 # ==========================================
 
+strata_cuda_flags := "-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-march=znver2 -DCMAKE_CXX_FLAGS=-march=znver2 -DCMAKE_CUDA_FLAGS=-Xcompiler=-march=znver2 -DCMAKE_CUDA_ARCHITECTURES=86-real -DCMAKE_CUDA_RUNTIME_LIBRARY=Shared"
+
+build-strata:
+    if [ -n "${IN_NIX_SHELL:-}" ]; then just _build-strata; else nix-shell -I nixpkgs=flake:nixpkgs shell.nix --run 'just _build-strata'; fi
+
+_build-strata:
+    #!/run/current-system/sw/bin/bash -e
+    unset VIRTUAL_ENV
+    cd external/Strata
+    git apply --reverse --check ../../strata/strata.patch 2>/dev/null || git apply ../../strata/strata.patch
+    cmake -S engine -B build-q4-lite -G Ninja {{strata_cuda_flags}} -DSTRATA_ENABLE_CUDA=ON -DSTRATA_BUILD_TESTS=OFF -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_Q6K_EXPERTS=ON -DSTRATA_BUILD_INKLING=OFF -DSTRATA_GEOMETRY=q4_lite
+    cmake --build build-q4-lite --target strata -j 8
+    install -m755 build-q4-lite/strata build-q4-lite/strata-qwen4-gguf
+    cmake -S terminal/tools/vision -B build-vision -G Ninja {{strata_cuda_flags}} -DSTRATA_VISION_CUDA=ON
+    cmake --build build-vision --target strata-vision -j 8
+    test -x .venv/bin/python || uv venv --python "$(command -v python3.12)" .venv
+    uv pip install --python .venv/bin/python jinja2 numpy pillow psutil pyyaml regex requests tqdm truststore zstandard
+
 [positional-arguments]
 deploy-strata profile="/var/lib/strata/current":
-    #!/bin/sh -eu
-    profile="$1"
-    parent=$(dirname -- "$profile")
-    if [ ! -d "$parent" ]; then
-        echo "Profile directory $parent does not exist (dotfiles tmpfiles creates /var/lib/strata)." >&2
-        exit 1
-    fi
-    out=$(nix-build strata --no-out-link --cores 8 --max-jobs 1)
-    nix-env -p "$profile" --set "$out"
-    echo "Deployed $profile -> $out"
-    if [ ! -f /var/lib/strata/models/qwen4-35b-a3b/trunk40.gguf ]; then
-        echo "Run just prepare-strata-qwen4 to prepare the model for the default profile."
-    fi
-    echo "If Qwen4 is already loaded in llama-swap, unload it to use the new package on the next load."
+    #!/run/current-system/sw/bin/bash -e
+    parent=$(dirname -- "$1"); bin="$1/bin"; strata="$PWD/external/Strata"
+    [[ -d "$parent" ]] || { echo "Missing $parent (dotfiles tmpfiles creates /var/lib/strata)." >&2; exit 1; }
+    [[ ! -L "$1" && ! -L "$bin" ]] || { echo "Refusing to replace a symlink at $1 or $bin." >&2; exit 1; }
+    for artifact in build-q4-lite/strata-qwen4-gguf build-vision/bin/strata-vision .venv/bin/python; do
+        [[ -x "$strata/$artifact" ]] || { echo "Missing $strata/$artifact; run just build-strata." >&2; exit 1; }
+    done
+    mkdir -p -- "$bin"
+    ln -sfnT -- "$strata/build-q4-lite/strata-qwen4-gguf" "$bin/strata-qwen4-gguf"
+    ln -sfnT -- "$strata/build-vision/bin/strata-vision" "$bin/strata-vision"
+    printf '#!/run/current-system/sw/bin/bash\nexec %q "$@"\n' "$PWD/scripts/prepare-strata-qwen4.sh" > "$bin/strata-prepare-qwen4"
+    printf '#!/run/current-system/sw/bin/bash\nrepo=%q\n' "$PWD" > "$bin/strata-qwen4-server"
+    cat >> "$bin/strata-qwen4-server" <<'SH'
+    export STRATA_INLINE_IMAGES_ONLY=1
+    printf -v cmd '%q ' exec "$repo/external/Strata/.venv/bin/python" "$repo/external/Strata/terminal/serve/server.py" --engine strata --config "$repo/strata/qwen4-35b-a3b.json" "$@"
+    exec nix-shell -I nixpkgs=flake:nixpkgs "$repo/shell.nix" --run "$cmd"
+    SH
+    chmod +x -- "$bin/strata-prepare-qwen4" "$bin/strata-qwen4-server"
+    echo "Deployed Strata to $bin. Unload Qwen4 in llama-swap if it is already loaded."
 
 [positional-arguments]
 prepare-strata-qwen4 *args:
-    /var/lib/strata/current/bin/strata-prepare-qwen4 "$@"
+    ./scripts/prepare-strata-qwen4.sh "$@"
 
-test-strata:
-    pytest strata/test_prepare_qwen4.py
+clean-strata:
+    git -C external/Strata clean -fdX -- build-q4-lite build-vision
+
+sync-strata:
+    cd external/Strata && (git apply --reverse ../../strata/strata.patch || git apply --check ../../strata/strata.patch) && git switch main && git pull --ff-only
 
 # ==========================================
 # llama.cpp
