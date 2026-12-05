@@ -26,12 +26,14 @@
     "--ple-io", "mmap",
     "--prefill", "4096",
     "--vision",
-    "--vram-reserve-mib", "512"
+    "--vram-reserve-mib", "700"
   ],
   "vision": {
     "exe": "/var/lib/strata/current/bin/strata-vision",
     "mmproj": "/var/lib/strata/models/qwen4-35b-a3b/mmproj-BF16.gguf",
     "model": "/var/lib/strata/models/qwen4-35b-a3b/trunk40.gguf",
-    "gpu": false
+    "gpu": true,
+    "min_tokens": 1024,
+    "max_tokens": 1024
   }
 }
