@@ -34,6 +34,6 @@
     "model": "/var/lib/strata/models/qwen4-35b-a3b/trunk40.gguf",
     "gpu": true,
     "min_tokens": 1024,
-    "max_tokens": 1024
+    "max_tokens": 2048
   }
 }
