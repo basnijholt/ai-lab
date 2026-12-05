@@ -25,6 +25,7 @@
     "--ple-gguf", "/var/lib/strata/models/qwen4-35b-a3b/ple.gguf",
     "--ple-io", "mmap",
     "--prefill", "4096",
+    "--spec", "2",
     "--vision",
     "--vram-reserve-mib", "700"
   ],

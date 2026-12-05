@@ -61,7 +61,8 @@ if ((force)) || ! complete . expert-profile-40x256.bin; then
 fi
 if ((force)) || ! complete mtp-rt dense.bin dense.txt experts.bin experts.txt; then
     mtp_repo=$("$py" -c 'from strata_control import qwen4_family as q; print(f"https://huggingface.co/{q.MTP_REPO}/resolve/{q.HF_REVISION}/")')
-    run mtp_fetch.py fetch --repo "$mtp_repo" --out "$tmp/bf16"
+    # Let slow downloads finish: the temporary files are deleted on exit, so a later run cannot resume.
+    STRATA_MTP_MAX_MIN="${STRATA_MTP_MAX_MIN:-0}" run mtp_fetch.py fetch --repo "$mtp_repo" --out "$tmp/bf16"
     run mtp_pack.py --src "$tmp/bf16" --experts q8_0 --out "$tmp/mtp.gguf"
     run mtp_rt.py --gguf "$tmp/mtp.gguf" --out "$tmp/mtp-rt"
     rm -rf -- mtp-rt

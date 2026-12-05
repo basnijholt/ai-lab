@@ -1,5 +1,5 @@
 diff --git a/engine/src/program/generate.cpp b/engine/src/program/generate.cpp
-index d8fcd1e4f..b299eaf8b 100644
+index b3c1165bf..731763f31 100644
 --- a/engine/src/program/generate.cpp
 +++ b/engine/src/program/generate.cpp
 @@ -1457,3 +1457,3 @@ void usage() {
@@ -8,34 +8,52 @@ index d8fcd1e4f..b299eaf8b 100644
 +                 "                       (STRATA_PREFILL_CPU_SHARE=0). Decode about 3%% slower with the model mostly cached\n"
                   "  --gpu-stages         R0.9: capture the layer as three graphs (mixer / ffn+router / post)\n"
 diff --git a/terminal/serve/qwen4_kind.py b/terminal/serve/qwen4_kind.py
-index 71186b6b9..f0a797953 100644
+index 48923ec72..47a98d8f3 100644
 --- a/terminal/serve/qwen4_kind.py
 +++ b/terminal/serve/qwen4_kind.py
-@@ -106,2 +106,4 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce:
-     build = qwen4_family.build_of_model_name(cfg.get("model_name"))
+@@ -186,3 +186,2 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce:
+     be = str(cfg.get("backend") or "cuda").lower()
+-    metal = qwen4_family.uses_metal_converter(build, be)                   # a .strata tier on a Mac: the converted GGUF on `strata` (--mtp <rt> with the --spec 2 already in the arguments)
+     on_strata = not qwen4_family.uses_standalone_host(build or qwen4_family.build_of_file(qwen4_family.model_arg(args)), be)        # the program `strata` (the GGUF builds of any quant name, and every build on a Mac): `--vision` is a bare switch there and the reader is the config's "vision" section
+@@ -203,2 +202,8 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce:
+             print(f"[strata] Qwen4-35B-A3B: {MISSING_REQUIRED_NOTE.format(Path(path).name)}", flush=True)
++    # A custom API model name can still launch a native GGUF. Infer its sidecar layout
++    # after vision gating: unknown quants still need a reader block to keep --vision.
 +    if build is None and "--native" in args:
 +        build = qwen4_family.GGUF_BUILD
-     be = str(cfg.get("backend") or "cuda").lower()
-@@ -129,3 +131,3 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce:
++    metal = qwen4_family.uses_metal_converter(build, be)
++    gguf = qwen4_family.is_gguf_build(build)
+     mtp = cfg.get(qwen4_family.MTP_CONFIG_KEY)
+@@ -209,3 +214,3 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce:
+     if mtp and str(cfg.get(qwen4_family.MTP_MODE_KEY) or "auto").lower() != "off":
+-        gone = qwen4_family.mtp_files_missing(mtp, gguf=qwen4_family.is_gguf_build(build), metal=metal or be == "metal")       # the Metal engine reads mtp-q2_0.gguf beside the runtime folder, whatever the build is
++        gone = qwen4_family.mtp_files_missing(mtp, gguf=gguf, metal=metal or be == "metal")       # the Metal engine reads mtp-q2_0.gguf beside the runtime folder, whatever the build is
+         if gone:                                                        # a derived file setup marked done is not there any more (deleted, cleaned, moved): the optional layer is left out, the model starts
+@@ -232,3 +237,2 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce:
          else:
 -            gguf = qwen4_family.is_gguf_build(qwen4_family.build_of_model_name(cfg.get("model_name")))
-+            gguf = qwen4_family.is_gguf_build(build)
              if gguf:                                                    # the plain start has --spec 2 (a native pack needs >= 2); with the drafter it is --spec K --spec-min-p 0.5
 diff --git a/terminal/serve/server.py b/terminal/serve/server.py
-index 1091a016c..0599c362a 100644
+index d310eb507..e4d25f8ba 100644
 --- a/terminal/serve/server.py
 +++ b/terminal/serve/server.py
-@@ -3653,2 +3653,4 @@ class Vision:
+@@ -3659,2 +3659,4 @@ class Vision:
                  raise ValueError(f"the image's data: URL could not be read ({e})") from None
 +        if os.environ.get("STRATA_INLINE_IMAGES_ONLY") == "1":
 +            raise ValueError("only inline data: image URLs are allowed")
          if source.startswith(("http://", "https://")):
-@@ -3673,2 +3675,4 @@ class Vision:
+@@ -3679,2 +3681,4 @@ class Vision:
          filled the memory.  One that cannot be read is a ValueError (a 400 that says so), not a dropped connection."""
 +        if os.environ.get("STRATA_INLINE_IMAGES_ONLY") == "1":
 +            raise ValueError("only inline data: image URLs are allowed")
          too_big = f"the image URL's file is over {IMAGE_URL_MAX >> 20} MiB"
-@@ -8341,2 +8345,5 @@ def make_handler(svc: Service):
+@@ -6554,2 +6558,5 @@ class Service:
+             sampling = {**(sampling or {}), "strata_img_keys": img_keys}   # #2228: sent beside the embeddings file
++        if sampling and os.environ.get("STRATA_INLINE_IMAGES_ONLY") == "1":
++            # Only prepare() may supply paths for the engine to read as images.
++            sampling = {k: v for k, v in sampling.items() if k not in ("strata_hy4_images", "strata_inkling_images")}
+         hy4_images = getattr(self.embeddings, "hy4", None)                 # Hy4-Flash: the picture files of this request (kept until drop_embeddings)
+@@ -8349,2 +8356,5 @@ def make_handler(svc: Service):
                  return
 +            if path in ("/settings", "/config") and os.environ.get("STRATA_LOCK_CONFIG") == "1":
 +                self._json(403, {"error": {"type": "invalid_request_error", "message": "server config and settings edits are disabled"}})
