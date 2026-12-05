@@ -65,6 +65,12 @@ The `justfile` defines all available commands.
 | `just start-kokoro` | Starts the **Kokoro TTS** server (GPU accelerated). <br> *Automatically handles python venv and model downloads.* |
 | `just start-faster-whisper` | Starts the **Faster Whisper** ASR server on port 8811 (CUDA, float16). |
 
+`just start-faster-whisper` now runs `agent-cli server asr`. Use the OpenAI-compatible
+`POST /v1/audio/transcriptions` endpoint and send `language` as a multipart form field
+instead of the old script's `?language=` query parameter. The default JSON response
+contains `text`; send `response_format=verbose_json` as a form field for the language
+(detected when no hint is supplied), duration, and segment metadata.
+
 ### Individual Project Commands
 You can also target specific projects:
 
@@ -82,7 +88,7 @@ Native builds default to four parallel jobs. Override with `just build_jobs=8 bu
 *   `git submodule update --init external/Strata`, then `just build-strata` to build the CUDA engine and vision encoder (dual RTX 3090, 262K context).
 *   `just deploy-strata` links the build and installs launchers at `/var/lib/strata/current`; the `dotfiles` NixOS config creates its parent. Keep the checkout in place and unload Qwen4 in `llama-swap` before reloading it.
 *   `just prepare-strata-qwen4` prepares the cached Unsloth `UD-Q5_K_XL` model and fetches its pinned MTP weights. Pass `--help` for options.
-*   `just sync-strata && just build-strata` updates and rebuilds Strata separately from `just sync`. Syncing Strata removes the local patch before pulling upstream `main`; building re-applies `strata/strata.patch`.
+*   `just sync-strata && just build-strata` updates and rebuilds Strata separately from `just sync`. Sync reverses the local patch only when fast-forwarding to upstream `main`; building re-applies `strata/strata.patch`.
 *   `just clean-strata` removes the builds.
 
 The `llama-swap` endpoint accepts only inline `data:` image URLs.

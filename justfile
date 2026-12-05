@@ -87,7 +87,7 @@ sync-agent-cli:
 
 # Start the Kokoro FastAPI server (GPU)
 start-kokoro:
-    if [ -n "${IN_NIX_SHELL:-}" ]; then ./scripts/start-kokoro.sh; else nix-shell -I nixpkgs=flake:nixpkgs shell.nix --run ./scripts/start-kokoro.sh; fi
+    if [ "${AI_LAB_NIX_SHELL:-}" = 1 ]; then ./scripts/start-kokoro.sh; else nix-shell -I nixpkgs=flake:nixpkgs shell.nix --run ./scripts/start-kokoro.sh; fi
 
 sync-kokoro:
     cd external/Kokoro-FastAPI && git checkout master && git pull origin master
@@ -101,11 +101,11 @@ sync-kokoro:
 start-faster-whisper *args:
     #!/usr/bin/env bash
     unset VIRTUAL_ENV
-    if [[ -z "${WHISPER_CUDA_LD_LIBRARY_PATH:-}" ]]; then
+    if [[ "${AI_LAB_NIX_SHELL:-}" != 1 ]]; then
         printf -v cmd '%q ' exec just start-faster-whisper "$@"
         exec nix-shell -I nixpkgs=flake:nixpkgs shell.nix --run "$cmd"
     fi
-    export LD_LIBRARY_PATH="${WHISPER_CUDA_LD_LIBRARY_PATH}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH="${WHISPER_CUDA_LD_LIBRARY_PATH:?Missing Faster Whisper CUDA library path}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     exec uv run --project external/agent-cli --python "$(command -v python3.12)" --locked --no-default-groups --extra faster-whisper agent-cli server asr --backend faster-whisper --device cuda --compute-type float16 --port 8811 --no-wyoming "$@"
 
 # ==========================================

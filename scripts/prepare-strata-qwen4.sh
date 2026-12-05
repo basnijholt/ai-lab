@@ -1,7 +1,7 @@
 #!/run/current-system/sw/bin/bash
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
-if [[ -z "${IN_NIX_SHELL:-}" ]]; then
+if [[ "${AI_LAB_NIX_SHELL:-}" != 1 ]]; then
     printf -v cmd '%q ' exec "$repo/scripts/prepare-strata-qwen4.sh" "$@"
     exec nix-shell -I nixpkgs=flake:nixpkgs "$repo/shell.nix" --run "$cmd"
 fi

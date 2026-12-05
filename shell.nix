@@ -55,6 +55,8 @@ pkgs.mkShell {
   ];
 
   shellHook = ''
+    export AI_LAB_NIX_SHELL=1
+
     # CUDA Environment
     export CUDA_PATH="${pkgs.cudaPackages.cudatoolkit}"
     export CUDA_HOME="${pkgs.cudaPackages.cudatoolkit}"

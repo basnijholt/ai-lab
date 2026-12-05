@@ -17,7 +17,7 @@ require_strata_submodule() {
 build() {
     require_strata_submodule
     local jobs=${1:-4} cmd
-    if [[ -z "${IN_NIX_SHELL:-}" ]]; then
+    if [[ "${AI_LAB_NIX_SHELL:-}" != 1 ]]; then
         printf -v cmd '%q ' exec "$repo/scripts/strata.sh" build "$jobs"
         exec nix-shell -I nixpkgs=flake:nixpkgs "$repo/shell.nix" --run "$cmd"
     fi
@@ -73,15 +73,56 @@ clean() {
     git -C "$strata" clean -fdX -- build-q4-lite build-vision
 }
 
+matches_strata_patch() (
+    # A reversible patch may still coexist with other edits. Compare the tracked
+    # worktree to HEAD plus the patch without changing the real index.
+    local tmp
+    tmp=$(mktemp -d) || return 1
+    trap 'rm -rf -- "$tmp"' EXIT
+    export GIT_INDEX_FILE="$tmp/index"
+    git read-tree HEAD && git apply --cached "$patch" && git diff --quiet
+)
+
 sync() {
     require_strata_submodule
     cd -- "$strata"
-    if git apply --reverse --check "$patch" 2>/dev/null; then
-        git apply --reverse "$patch"
-    else
-        git apply --check "$patch"
+    local head upstream patched=0
+    git fetch origin main || return 1
+    head=$(git rev-parse HEAD)
+    upstream=$(git rev-parse refs/remotes/origin/main)
+    if [[ "$head" == "$upstream" ]]; then
+        echo "Strata is already up to date."
+        return 0
     fi
-    git switch main && git pull --ff-only origin main
+    if ! git merge-base --is-ancestor "$head" "$upstream"; then
+        echo "Cannot fast-forward Strata from HEAD to origin/main." >&2
+        return 1
+    fi
+    if git show-ref --verify --quiet refs/heads/main &&
+        ! git merge-base --is-ancestor refs/heads/main "$upstream"; then
+        echo "Cannot fast-forward Strata's local main to origin/main." >&2
+        return 1
+    fi
+    if ! git diff --cached --quiet --ita-visible-in-index; then
+        echo "Cannot sync Strata with staged changes." >&2
+        return 1
+    fi
+    if ! git diff --quiet; then
+        if ! git apply --reverse --check "$patch" 2>/dev/null || ! matches_strata_patch; then
+            echo "Cannot sync Strata with tracked changes other than strata/strata.patch." >&2
+            return 1
+        fi
+        git apply --reverse "$patch"
+        patched=1
+    fi
+    if git switch --no-overwrite-ignore -C main "$upstream"; then
+        return 0
+    fi
+    # An untracked file or a linked worktree can still block the switch.
+    if (( patched )) && [[ "$(git rev-parse HEAD)" == "$head" ]]; then
+        git apply "$patch" || echo "Could not restore the Strata patch after the failed switch." >&2
+    fi
+    return 1
 }
 
 case "${1:-}" in
