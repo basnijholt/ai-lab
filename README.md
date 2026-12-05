@@ -55,7 +55,7 @@ The `justfile` defines all available commands.
 | :--- | :--- | :--- |
 | `just build` | `just b` | Compiles `llama.cpp`, `ik_llama.cpp`, and `ollama` from scratch. |
 | `just rebuild` | `just r` | Incrementally recompiles the llama.cpp variants and Ollama. |
-| `just sync` | `just s` | Pulls the latest changes for **all** submodules from their upstream remotes. |
+| `just sync` | `just s` | Updates the six core submodules from their upstream remotes, leaving Strata untouched. |
 | `just commit-submodules` | `just cs` | Commits submodule updates with an auto-generated message (only updated modules). |
 | `just clean` | `just c` | Removes build artifacts for the llama.cpp variants and Ollama. |
 
@@ -82,7 +82,8 @@ Native builds default to four parallel jobs. Override with `just build_jobs=8 bu
 *   `git submodule update --init external/Strata`, then `just build-strata` to build the CUDA engine and vision encoder (dual RTX 3090, 262K context).
 *   `just deploy-strata` links the build and installs launchers at `/var/lib/strata/current`; the `dotfiles` NixOS config creates its parent. Keep the checkout in place and unload Qwen4 in `llama-swap` before reloading it.
 *   `just prepare-strata-qwen4` prepares the cached Unsloth `UD-Q5_K_XL` model and fetches its pinned MTP weights. Pass `--help` for options.
-*   `just clean-strata` removes the builds; `just sync-strata` unapplies the local patch and pulls upstream `main`.
+*   `just sync-strata && just build-strata` updates and rebuilds Strata separately from `just sync`. Syncing Strata removes the local patch before pulling upstream `main`; building re-applies `strata/strata.patch`.
+*   `just clean-strata` removes the builds.
 
 The `llama-swap` endpoint accepts only inline `data:` image URLs.
 

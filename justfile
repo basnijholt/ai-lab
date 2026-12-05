@@ -23,8 +23,8 @@ build: build-llama build-ik build-ollama install-bin
 # Rebuild the llama.cpp variants and Ollama incrementally
 rebuild: rebuild-llama rebuild-ik rebuild-ollama install-bin
 
-# Update all repositories (git pull)
-sync: sync-llama sync-ik sync-ollama sync-kokoro sync-agent-cli sync-comfyui sync-strata
+# Update the core repositories (Strata is synced separately)
+sync: sync-llama sync-ik sync-ollama sync-kokoro sync-agent-cli sync-comfyui
 
 # Clean the llama.cpp and Ollama build artifacts
 clean: clean-llama clean-ik clean-ollama
@@ -115,9 +115,8 @@ start-faster-whisper *args:
 build-strata:
     ./scripts/strata.sh build "{{build_jobs}}"
 
-[positional-arguments]
-deploy-strata profile="/var/lib/strata/current":
-    ./scripts/strata.sh deploy "$1"
+deploy-strata:
+    ./scripts/strata.sh deploy
 
 [positional-arguments]
 prepare-strata-qwen4 *args:
@@ -166,13 +165,13 @@ sync-ik:
 # Ollama
 # ==========================================
 
-build-ollama: _configure-ollama rebuild-ollama
+build-ollama: rebuild-ollama
 
 _configure-ollama:
     cd external/ollama && nice -n 19 cmake -B build -G 'Unix Makefiles' -DOLLAMA_LLAMA_BACKENDS=cuda_v13 -DOLLAMA_VERSION="$(git describe --tags --first-parent --abbrev=7 --long --always)" -DGGML_NATIVE=OFF -DCMAKE_CUDA_ARCHITECTURES=86
 
 # Run the CPU/Go and CUDA sub-builds sequentially; nested Make shares the jobserver.
-rebuild-ollama:
+rebuild-ollama: _configure-ollama
     cd external/ollama && GOMAXPROCS=1 {{build_release}} --target ollama-local
     cd external/ollama && {{build_release}} --target ollama-llama-server-backends
 

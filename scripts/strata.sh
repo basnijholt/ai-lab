@@ -4,9 +4,18 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 strata="$repo/external/Strata"
 patch="$repo/strata/strata.patch"
 
-usage() { echo "Usage: ${0##*/} {build [jobs]|deploy [profile]|clean|sync}"; }
+usage() { echo "Usage: ${0##*/} {build [jobs]|deploy|clean|sync}"; }
+usage_error() { usage >&2; exit 2; }
+
+require_strata_submodule() {
+    [[ -e "$strata/.git" ]] || {
+        echo "external/Strata is not initialized; run: git submodule update --init external/Strata" >&2
+        exit 1
+    }
+}
 
 build() {
+    require_strata_submodule
     local jobs=${1:-4} cmd
     if [[ -z "${IN_NIX_SHELL:-}" ]]; then
         printf -v cmd '%q ' exec "$repo/scripts/strata.sh" build "$jobs"
@@ -36,7 +45,8 @@ build() {
 }
 
 deploy() {
-    local profile=${1:-/var/lib/strata/current} parent bin artifact
+    require_strata_submodule
+    local profile=/var/lib/strata/current parent bin artifact
     parent=$(dirname -- "$profile"); bin="$profile/bin"
     [[ -d "$parent" ]] || { echo "Missing $parent (dotfiles tmpfiles creates /var/lib/strata)." >&2; exit 1; }
     [[ ! -L "$profile" && ! -L "$bin" ]] || { echo "Refusing to replace a symlink at $profile or $bin." >&2; exit 1; }
@@ -58,7 +68,13 @@ SH
     echo "Deployed Strata to $bin. Unload Qwen4 in llama-swap if it is already loaded."
 }
 
+clean() {
+    require_strata_submodule
+    git -C "$strata" clean -fdX -- build-q4-lite build-vision
+}
+
 sync() {
+    require_strata_submodule
     cd -- "$strata"
     if git apply --reverse --check "$patch" 2>/dev/null; then
         git apply --reverse "$patch"
@@ -69,10 +85,8 @@ sync() {
 }
 
 case "${1:-}" in
-    build) build "${@:2}" ;;
-    deploy) deploy "${@:2}" ;;
-    clean) git -C "$strata" clean -fdX -- build-q4-lite build-vision ;;
-    sync) sync ;;
+    build) (( $# <= 2 )) || usage_error; build "${@:2}" ;;
+    deploy|clean|sync) (( $# == 1 )) || usage_error; "$1" ;;
     -h|--help) usage ;;
-    *) usage >&2; exit 2 ;;
+    *) usage_error ;;
 esac
