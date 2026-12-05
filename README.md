@@ -12,8 +12,8 @@ All external projects are managed as git submodules in the `external/` directory
 *   **[ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp):** A fork of llama.cpp with optimizations.
 *   **[Ollama](https://github.com/ollama/ollama):** Get up and running with large language models.
 *   **[Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI):** A Dockerized/FastAPI wrapper for the Kokoro TTS model.
-*   **[agent-cli](https://github.com/basnijholt/agent-cli):** CLI agent tool (used here for its `faster-whisper` server script).
-
+*   **[agent-cli](https://github.com/basnijholt/agent-cli):** CLI agent tool (used here for its `faster-whisper` ASR server).
+*   **[ComfyUI](https://github.com/Comfy-Org/ComfyUI):** Node-based image and video generation.
 *   **[Strata](https://github.com/Niko1221/Strata):** CUDA inference runtime for Qwen4 on `pc`.
 
 ## 🛠️ Prerequisites
@@ -26,8 +26,8 @@ All external projects are managed as git submodules in the `external/` directory
 
 1.  **Clone the repository:**
     ```bash
-    git clone --recursive git@github.com:basnijholt/ai.git
-    cd ai
+    git clone --recursive git@github.com:basnijholt/ai-lab.git
+    cd ai-lab
     ```
 
 2.  **Enter the environment:**
@@ -37,11 +37,11 @@ All external projects are managed as git submodules in the `external/` directory
     ```
     Otherwise, drop into the Nix shell manually:
     ```bash
-    nix-shell
+    nix-shell -I nixpkgs=flake:nixpkgs shell.nix
     ```
     *This provides `cmake`, `gcc`, `go`, `cuda`, `python`, `uv`, and `just` configured specifically for these projects.*
 
-3.  **Build everything:**
+3.  **Build the llama.cpp variants and Ollama:**
     ```bash
     just build
     ```
@@ -54,10 +54,10 @@ The `justfile` defines all available commands.
 | Command | Alias | Description |
 | :--- | :--- | :--- |
 | `just build` | `just b` | Compiles `llama.cpp`, `ik_llama.cpp`, and `ollama` from scratch. |
-| `just rebuild` | `just r` | Incrementally recompiles all projects. |
+| `just rebuild` | `just r` | Incrementally recompiles the llama.cpp variants and Ollama. |
 | `just sync` | `just s` | Pulls the latest changes for **all** submodules from their upstream remotes. |
 | `just commit-submodules` | `just cs` | Commits submodule updates with an auto-generated message (only updated modules). |
-| `just clean` | `just c` | Removes build artifacts for all projects. |
+| `just clean` | `just c` | Removes build artifacts for the llama.cpp variants and Ollama. |
 
 ### Running Services
 | Command | Description |
@@ -73,6 +73,9 @@ You can also target specific projects:
 *   **Ollama:** `build-ollama`, `rebuild-ollama`, `clean-ollama`, `sync-ollama`
 *   **Kokoro:** `sync-kokoro`
 *   **Agent CLI:** `sync-agent-cli`
+*   **ComfyUI:** `install-comfyui`, `start-comfyui`, `sync-comfyui`. Rerun `install-comfyui` after updating for dependency changes. Move any old `custom_nodes/comfyui-manager` checkout out of `custom_nodes` first; the launcher uses the integrated Manager.
+
+Native builds default to four parallel jobs. Override with `just build_jobs=8 build` on a machine that can spare the cores.
 
 ### Strata
 
