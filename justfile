@@ -1,6 +1,7 @@
 # Configuration
-cmake_flags := '-DGGML_CUDA=ON -DGGML_BLAS=ON -DGGML_NATIVE=ON -DCMAKE_CUDA_ARCHITECTURES="86"'
-build_release := "cmake --build build --config Release -j 24"
+cmake_flags := '-DGGML_CUDA=ON -DGGML_NATIVE=ON -DCMAKE_CUDA_ARCHITECTURES="86"'
+build_jobs := "4"
+build_release := "nice -n 19 cmake --build build --config Release -j " + build_jobs
 
 # Aliases
 alias b := build
@@ -16,16 +17,16 @@ default:
 # Aggregate Commands
 # ==========================================
 
-# Build all projects from scratch
+# Build the llama.cpp variants and Ollama
 build: build-llama build-ik build-ollama install-bin
 
-# Rebuild all projects incrementally
+# Rebuild the llama.cpp variants and Ollama incrementally
 rebuild: rebuild-llama rebuild-ik rebuild-ollama install-bin
 
-# Update all repositories (git pull)
+# Update the core repositories (Strata is synced separately)
 sync: sync-llama sync-ik sync-ollama sync-kokoro sync-agent-cli sync-comfyui
 
-# Clean all build artifacts
+# Clean the llama.cpp and Ollama build artifacts
 clean: clean-llama clean-ik clean-ollama
 	rm -rf bin/
 
@@ -52,7 +53,7 @@ install-bin:
     echo "Linking binaries to bin/..."
 
     # Clean up old binaries/libraries
-    rm -rf bin/*
+    find bin -maxdepth 1 -type l -delete
 
     # Common exclusions for libraries
     EXCLUDE="-E *.so -E *.so.* -E *.dylib -E *.dll -E *.a"
@@ -66,7 +67,11 @@ install-bin:
     done || true
 
     # Link Ollama binary
-    fd --type x --absolute-path --max-depth 1 ollama external/ollama --exec ln -sf {} bin/ 2>/dev/null || true
+    if [ -x external/ollama/ollama ]; then ln -sf -- "$(realpath -- external/ollama/ollama)" bin/; fi
+
+    for exe in external/Strata/{build-q4-lite/strata-qwen4-gguf,build-vision/bin/strata-vision}; do
+        if [ -x "$exe" ]; then ln -sf -- "$(realpath -- "$exe")" bin/; fi
+    done
 
 
 # ==========================================
@@ -82,7 +87,7 @@ sync-agent-cli:
 
 # Start the Kokoro FastAPI server (GPU)
 start-kokoro:
-    nix-shell --run ./scripts/start-kokoro.sh
+    if [ "${AI_LAB_NIX_SHELL:-}" = 1 ]; then ./scripts/start-kokoro.sh; else nix-shell -I nixpkgs=flake:nixpkgs shell.nix --run ./scripts/start-kokoro.sh; fi
 
 sync-kokoro:
     cd external/Kokoro-FastAPI && git checkout master && git pull origin master
@@ -92,15 +97,43 @@ sync-kokoro:
 # ==========================================
 
 # Start the faster-whisper server (GPU)
-start-faster-whisper:
-    nix-shell --run "uv run --script external/agent-cli/scripts/run_faster_whisper_server.py --device cuda --compute-type float16"
+[positional-arguments]
+start-faster-whisper *args:
+    #!/usr/bin/env bash
+    unset VIRTUAL_ENV
+    if [[ "${AI_LAB_NIX_SHELL:-}" != 1 ]]; then
+        printf -v cmd '%q ' exec just start-faster-whisper "$@"
+        exec nix-shell -I nixpkgs=flake:nixpkgs shell.nix --run "$cmd"
+    fi
+    export LD_LIBRARY_PATH="${WHISPER_CUDA_LD_LIBRARY_PATH:?Missing Faster Whisper CUDA library path}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    exec uv run --project external/agent-cli --python "$(command -v python3.12)" --locked --no-default-groups --extra faster-whisper agent-cli server asr --backend faster-whisper --device cuda --compute-type float16 --port 8811 --no-wyoming "$@"
+
+# ==========================================
+# Strata
+# ==========================================
+
+build-strata:
+    ./scripts/strata.sh build "{{build_jobs}}"
+
+deploy-strata:
+    ./scripts/strata.sh deploy
+
+[positional-arguments]
+prepare-strata-qwen4 *args:
+    ./scripts/prepare-strata-qwen4.sh "$@"
+
+clean-strata:
+    ./scripts/strata.sh clean
+
+sync-strata:
+    ./scripts/strata.sh sync
 
 # ==========================================
 # llama.cpp
 # ==========================================
 
 build-llama:
-    cd external/llama.cpp && cmake -B build {{cmake_flags}} && {{build_release}}
+    cd external/llama.cpp && nice -n 19 cmake -B build {{cmake_flags}} -DGGML_BLAS=ON && {{build_release}}
 
 rebuild-llama:
     cd external/llama.cpp && {{build_release}}
@@ -116,7 +149,7 @@ sync-llama:
 # ==========================================
 
 build-ik:
-    cd external/ik_llama.cpp && cmake -B build {{cmake_flags}} && {{build_release}}
+    cd external/ik_llama.cpp && nice -n 19 cmake -B build {{cmake_flags}} && {{build_release}}
 
 rebuild-ik:
     cd external/ik_llama.cpp && {{build_release}}
@@ -124,18 +157,23 @@ rebuild-ik:
 clean-ik:
     rm -rf external/ik_llama.cpp/build
 
+# Select upstream directly: its history diverged from the previously pinned commit.
 sync-ik:
-    cd external/ik_llama.cpp && git checkout main && git pull origin main
+    cd external/ik_llama.cpp && git fetch origin main && git switch --detach FETCH_HEAD
 
 # ==========================================
 # Ollama
 # ==========================================
 
-build-ollama:
-    cd external/ollama && cmake -B build -DGGML_BLAS=ON -DGGML_NATIVE=ON -DCMAKE_CUDA_ARCHITECTURES="86" -DGGML_BLAS_VENDOR=OpenBLAS && {{build_release}} && go build .
+build-ollama: rebuild-ollama
 
-rebuild-ollama:
-    cd external/ollama && {{build_release}} && go build .
+_configure-ollama:
+    cd external/ollama && nice -n 19 cmake -B build -G 'Unix Makefiles' -DOLLAMA_LLAMA_BACKENDS=cuda_v13 -DOLLAMA_VERSION="$(git describe --tags --first-parent --abbrev=7 --long --always)" -DGGML_NATIVE=OFF -DCMAKE_CUDA_ARCHITECTURES=86
+
+# Run the CPU/Go and CUDA sub-builds sequentially; nested Make shares the jobserver.
+rebuild-ollama: _configure-ollama
+    cd external/ollama && GOMAXPROCS=1 {{build_release}} --target ollama-local
+    cd external/ollama && {{build_release}} --target ollama-llama-server-backends
 
 clean-ollama:
     rm -rf external/ollama/build external/ollama/ollama
@@ -151,46 +189,30 @@ sync-ollama:
 install-comfyui:
     #!/usr/bin/env bash
     set -e
-    echo "Installing ComfyUI dependencies..."
     cd external/ComfyUI
-    
-    # Ensure Manager is present before installing requirements
-    if [ ! -d custom_nodes/comfyui-manager ]; then
-        echo "Cloning ComfyUI Manager..."
-        git clone https://github.com/ltdrdata/ComfyUI-Manager.git custom_nodes/comfyui-manager
+    if [ -e custom_nodes/comfyui-manager ] || [ -L custom_nodes/comfyui-manager ]; then
+        echo "Move the legacy custom_nodes/comfyui-manager checkout out of custom_nodes before installing the integrated Manager." >&2
+        exit 1
     fi
 
-    if [ ! -d .venv-comfyui ]; then uv venv .venv-comfyui -p 3.12; fi
-    source .venv-comfyui/bin/activate
-    uv pip install pip  # Ensure pip is installed for nodes that call it via subprocess
-    uv pip install huggingface_hub  # Required for authenticated downloads
-    uv pip install opencv-python-headless  # Avoid X11 dependencies and runtime reinstalls
-    uv pip install torch torchvision torchaudio --extra-index-url https://download.pytorch.org/whl/cu128
-    uv pip install --no-build-isolation sageattention  # Used by ComfyUI-WanVideoWrapper
-    uv pip install -r requirements.txt
-    uv pip install -r custom_nodes/comfyui-manager/requirements.txt
+    unset VIRTUAL_ENV
+    py=.venv-comfyui/bin/python
+    if [ ! -x "$py" ]; then uv venv --python "$(command -v python3.12)" .venv-comfyui; fi
+    uv pip install --python "$py" --index https://download.pytorch.org/whl/cu130 \
+        --upgrade-package torch --upgrade-package torchvision --upgrade-package torchaudio \
+        torch torchvision torchaudio pip opencv-python-headless -r requirements.txt -r manager_requirements.txt
+    uv pip install --python "$py" --no-build-isolation sageattention  # Used by ComfyUI-WanVideoWrapper
     echo "ComfyUI installation complete in .venv-comfyui."
 
 # Login to Hugging Face (for downloading restricted models)
 login-hf:
     @echo "Please paste your Hugging Face token when prompted."
-    @source external/ComfyUI/.venv-comfyui/bin/activate && huggingface-cli login
+    @external/ComfyUI/.venv-comfyui/bin/hf auth login
 
 # Start ComfyUI server
 start-comfyui:
-    @echo "Starting ComfyUI..."
-    cd external/ComfyUI && source .venv-comfyui/bin/activate && python main.py --listen
+    cd external/ComfyUI && .venv-comfyui/bin/python main.py --listen --enable-manager
 
-# Update ComfyUI and Manager
+# Update ComfyUI (Manager is installed from manager_requirements.txt)
 sync-comfyui:
-    #!/usr/bin/env bash
-    set -e
-    cd external/ComfyUI
-    git checkout master && git pull origin master
-    if [ -d custom_nodes/comfyui-manager ]; then
-        echo "Updating ComfyUI Manager..."
-        cd custom_nodes/comfyui-manager && git checkout main && git pull origin main
-    else
-        echo "Cloning ComfyUI Manager..."
-        git clone https://github.com/ltdrdata/ComfyUI-Manager.git custom_nodes/comfyui-manager
-    fi
+    cd external/ComfyUI && git checkout master && git pull --ff-only origin master

@@ -1,0 +1,37 @@
+{
+  "exe": "/var/lib/strata/current/bin/strata-qwen4-gguf",
+  "cwd": "/var/lib/strata/models/qwen4-35b-a3b",
+  "log": "/var/lib/strata/qwen4-35b-a3b.log",
+  "tokenizer": "/var/lib/strata/models/qwen4-35b-a3b/pack/tokenizer",
+  "model_name": "qwen4:35b-a3b-strata",
+  "strict_model": true,
+  "arch": "qwen4exp_q4_lite",
+  "backend": "cuda",
+  "host": "127.0.0.1",
+  "allowed_hosts": ["pc", "pc.local", "llama.local", "llama.lab.nijho.lt"],
+  "gpu": [0, 1],
+  "layer_split": "auto",
+  "drafting": "off",
+  "qwen4_mtp": "/var/lib/strata/models/qwen4-35b-a3b/mtp-rt",
+  "qwen4_mtp_mode": "on",
+  "args": [
+    "--expert-cache", "auto",
+    "--expert-profile", "/var/lib/strata/models/qwen4-35b-a3b/expert-profile-40x256.bin",
+    "--kv", "int8",
+    "--max-context", "262144",
+    "--native", "/var/lib/strata/models/qwen4-35b-a3b/trunk40.gguf",
+    "--native-dense-gguf", "/var/lib/strata/models/qwen4-35b-a3b/trunk40.gguf",
+    "--pack", "/var/lib/strata/models/qwen4-35b-a3b/pack",
+    "--ple-gguf", "/var/lib/strata/models/qwen4-35b-a3b/ple.gguf",
+    "--ple-io", "mmap",
+    "--prefill", "4096",
+    "--vision",
+    "--vram-reserve-mib", "512"
+  ],
+  "vision": {
+    "exe": "/var/lib/strata/current/bin/strata-vision",
+    "mmproj": "/var/lib/strata/models/qwen4-35b-a3b/mmproj-BF16.gguf",
+    "model": "/var/lib/strata/models/qwen4-35b-a3b/trunk40.gguf",
+    "gpu": false
+  }
+}

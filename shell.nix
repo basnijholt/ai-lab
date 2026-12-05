@@ -6,6 +6,12 @@ pkgs.mkShell {
   # Allow building with -march=native
   NIX_ENFORCE_NO_NATIVE = "0";
 
+  # CTranslate2's wheel loads CUDA 12 libraries at runtime, not CUDA 13.
+  WHISPER_CUDA_LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+    pkgs.cudaPackages_12_9.libcublas
+    pkgs.cudaPackages_12_9.cudnn
+  ];
+
   buildInputs = with pkgs; [
     # Build tools
     cmake
@@ -27,13 +33,14 @@ pkgs.mkShell {
     cudaPackages.cudatoolkit
     cudaPackages.cuda_nvcc
     cudaPackages.cuda_cudart
-    cudaPackages.cuda_cccl
+    cudaPackages.cccl
     cudaPackages.libcublas
     cudaPackages.cudnn
 
     # System libraries (ComfyUI & others)
     stdenv.cc.cc.lib
     zlib
+    zstd
     libGL
     glib
     openssl
@@ -48,6 +55,8 @@ pkgs.mkShell {
   ];
 
   shellHook = ''
+    export AI_LAB_NIX_SHELL=1
+
     # CUDA Environment
     export CUDA_PATH="${pkgs.cudaPackages.cudatoolkit}"
     export CUDA_HOME="${pkgs.cudaPackages.cudatoolkit}"
@@ -60,16 +69,17 @@ pkgs.mkShell {
         "/run/opengl-driver"
         pkgs.stdenv.cc.cc.lib
         pkgs.zlib
+        pkgs.zstd
         pkgs.cudaPackages.cudatoolkit
         pkgs.cudaPackages.cuda_cudart
         pkgs.cudaPackages.cudnn
         pkgs.libGL
         pkgs.glib.out
-        pkgs.xorg.libX11
-        pkgs.xorg.libXext
-        pkgs.xorg.libXrender
-        pkgs.xorg.libICE
-        pkgs.xorg.libSM
+        pkgs.libx11
+        pkgs.libxext
+        pkgs.libxrender
+        pkgs.libice
+        pkgs.libsm
         pkgs.openssl
       ]
     }:$LD_LIBRARY_PATH
@@ -79,14 +89,19 @@ pkgs.mkShell {
         pkgs.cudaPackages.cudatoolkit
         pkgs.cudaPackages.cuda_cudart
         pkgs.zlib
+        pkgs.zstd
         pkgs.openssl
       ]
     }:/run/opengl-driver/lib:$LIBRARY_PATH
 
     export PATH="${pkgs.cudaPackages.cuda_nvcc}/bin:${pkgs.glibc.bin}/bin:$PATH"
 
-    # SSL Certificate for Python/uv
-    export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+    # Honor the host CA configuration (including local custom roots).
+    if [ -r /etc/ssl/certs/ca-certificates.crt ]; then
+      export SSL_CERT_FILE="''${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}"
+    else
+      export SSL_CERT_FILE="''${SSL_CERT_FILE:-${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt}"
+    fi
 
     # Tell Triton where to find libcuda.so (avoids calling /sbin/ldconfig on NixOS)
     export TRITON_LIBCUDA_PATH=/run/opengl-driver/lib
