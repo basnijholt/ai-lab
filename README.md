@@ -86,6 +86,7 @@ Native builds default to four parallel jobs. Override with `just build_jobs=8 bu
 ### Strata
 
 *   `git submodule update --init external/Strata`, then `just build-strata` to build the CUDA engine and vision encoder (dual RTX 3090, 262K context).
+*   If a previous build applied the Strata patch, reverse it with `git -C external/Strata apply --reverse ../../strata/strata.patch` before `git pull`, then run `git submodule update external/Strata && just build-strata`.
 *   `just deploy-strata` links the build and installs launchers at `/var/lib/strata/current`; the `dotfiles` NixOS config creates its parent. Keep the checkout in place and unload Qwen4 in `llama-swap` before reloading it.
 *   `just prepare-strata-qwen4` prepares the cached Unsloth `UD-Q5_K_XL` model and fetches its pinned MTP weights. Pass `--help` for options.
 *   `just sync-strata && just build-strata` updates and rebuilds Strata separately from `just sync`. Sync reverses the local patch only when fast-forwarding to upstream `main`; building re-applies `strata/strata.patch`.
