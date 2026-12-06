@@ -15,6 +15,7 @@
   "qwen4_mtp": "/var/lib/strata/models/qwen4-35b-a3b/mtp-rt",
   "qwen4_mtp_mode": "on",
   "args": [
+    "--conversation-cache-mib", "1024",
     "--expert-cache", "auto",
     "--expert-profile", "/var/lib/strata/models/qwen4-35b-a3b/expert-profile-40x256.bin",
     "--kv", "int8",
@@ -27,7 +28,7 @@
     "--prefill", "4096",
     "--spec", "2",
     "--vision",
-    "--vram-reserve-mib", "700"
+    "--vram-reserve-mib", "3072"
   ],
   "vision": {
     "exe": "/var/lib/strata/current/bin/strata-vision",
