@@ -14,6 +14,7 @@
   "drafting": "off",
   "qwen4_mtp": "/var/lib/strata/models/qwen4-35b-a3b/mtp-rt",
   "qwen4_mtp_mode": "on",
+  "qwen4_mtp_spec": 4,
   "args": [
     "--conversation-cache-mib", "1024",
     "--expert-cache", "auto",

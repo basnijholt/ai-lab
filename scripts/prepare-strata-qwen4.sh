@@ -59,12 +59,27 @@ for i in "${!names[@]}"; do ln -sfnT -- "$(realpath -- "$hf/${inputs[i]}")" "${n
 if ((force)) || ! complete . expert-profile-40x256.bin; then
     "$py" -c 'from strata_control import qwen4_family as q; q.write_uniform_profile(q.GGUF_PROFILE_FILE)'
 fi
-if ((force)) || ! complete mtp-rt dense.bin dense.txt experts.bin experts.txt; then
-    mtp_repo=$("$py" -c 'from strata_control import qwen4_family as q; print(f"https://huggingface.co/{q.MTP_REPO}/resolve/{q.HF_REVISION}/")')
+# Override Strata v0.2.28's Dec 5 qwen4_family.HF_REVISION until upstream bumps it.
+# mtp_fetch.py --repo https://huggingface.co/.../resolve/<rev>/ fetches the 31 updated Dec 7 mtp.* tensors.
+mtp_rev="e45bb9529f2e6c3f4c2c91984926a3e1619f296d"
+if ((force)) || ! complete mtp-rt dense.bin dense.txt experts.bin experts.txt ||
+    [[ "$(cat mtp-rt/revision.txt 2>/dev/null || true)" != "$mtp_rev" ]]; then
+    mtp_repo=$("$py" -c 'from strata_control import qwen4_family as q; print(q.MTP_REPO)')
     # Let slow downloads finish: the temporary files are deleted on exit, so a later run cannot resume.
-    STRATA_MTP_MAX_MIN="${STRATA_MTP_MAX_MIN:-0}" run mtp_fetch.py fetch --repo "$mtp_repo" --out "$tmp/bf16"
+    STRATA_MTP_MAX_MIN="${STRATA_MTP_MAX_MIN:-0}" run mtp_fetch.py fetch \
+        --repo "https://huggingface.co/$mtp_repo/resolve/$mtp_rev/" --out "$tmp/bf16"
     run mtp_pack.py --src "$tmp/bf16" --experts q8_0 --out "$tmp/mtp.gguf"
     run mtp_rt.py --gguf "$tmp/mtp.gguf" --out "$tmp/mtp-rt"
+    # A custom revision skips mtp_fetch.py's digest check; verify the staged Dec 7 runtime.
+    (
+        cd -- "$tmp/mtp-rt" && sha256sum -c --strict <<'EOF'
+5c081e3d658b60df8e83ace9aefa2c83dda746a35bb485d2d1b881edfe662e7e  dense.bin
+db53b6db9698cf1eaa6ea325860137137fda35af351dfa9fa4e78b76ed45fa40  dense.txt
+26b132ed7fb80fd1e1ce3234fdd5963ad2034a3dd9f31a156bc8c8aee1ec9a95  experts.bin
+8765f26a2b1733859fac05904299c432a715c48b655ab78bb5e796bd071cb253  experts.txt
+EOF
+    )
+    printf '%s\n' "$mtp_rev" > "$tmp/mtp-rt/revision.txt"
     rm -rf -- mtp-rt
     mv -T -- "$tmp/mtp-rt" mtp-rt
 fi
