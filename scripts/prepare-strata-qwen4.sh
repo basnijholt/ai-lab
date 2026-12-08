@@ -70,6 +70,15 @@ if ((force)) || ! complete mtp-rt dense.bin dense.txt experts.bin experts.txt ||
         --repo "https://huggingface.co/$mtp_repo/resolve/$mtp_rev/" --out "$tmp/bf16"
     run mtp_pack.py --src "$tmp/bf16" --experts q8_0 --out "$tmp/mtp.gguf"
     run mtp_rt.py --gguf "$tmp/mtp.gguf" --out "$tmp/mtp-rt"
+    # A custom revision skips mtp_fetch.py's digest check; verify the staged Dec 7 runtime.
+    (
+        cd -- "$tmp/mtp-rt" && sha256sum -c --strict <<'EOF'
+5c081e3d658b60df8e83ace9aefa2c83dda746a35bb485d2d1b881edfe662e7e  dense.bin
+db53b6db9698cf1eaa6ea325860137137fda35af351dfa9fa4e78b76ed45fa40  dense.txt
+26b132ed7fb80fd1e1ce3234fdd5963ad2034a3dd9f31a156bc8c8aee1ec9a95  experts.bin
+8765f26a2b1733859fac05904299c432a715c48b655ab78bb5e796bd071cb253  experts.txt
+EOF
+    )
     printf '%s\n' "$mtp_rev" > "$tmp/mtp-rt/revision.txt"
     rm -rf -- mtp-rt
     mv -T -- "$tmp/mtp-rt" mtp-rt
