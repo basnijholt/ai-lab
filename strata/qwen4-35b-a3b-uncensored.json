@@ -15,6 +15,8 @@
   "qwen4_mtp": "/var/lib/strata/models/qwen4-35b-a3b-uncensored/mtp-rt",
   "qwen4_mtp_mode": "on",
   "qwen4_mtp_spec": 4,
+  "reasoning_budget_tokens": 16384,
+  "reasoning_close_retry": true,
   "args": [
     "--conversation-cache-mib", "4096",
     "--conversation-cache-min-tokens", "8192",
