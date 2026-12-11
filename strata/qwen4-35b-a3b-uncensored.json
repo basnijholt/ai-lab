@@ -16,7 +16,8 @@
   "qwen4_mtp_mode": "on",
   "qwen4_mtp_spec": 4,
   "args": [
-    "--conversation-cache-mib", "1024",
+    "--conversation-cache-mib", "4096",
+    "--conversation-cache-min-tokens", "8192",
     "--expert-cache", "auto",
     "--expert-profile", "/var/lib/strata/models/qwen4-35b-a3b-uncensored/expert-profile-40x256.bin",
     "--kv", "int8",
