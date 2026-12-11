@@ -44,6 +44,18 @@ build() {
     uv pip install --python .venv/bin/python -r terminal/requirements.txt
 }
 
+install_server_launcher() {
+    local launcher=$1 config=$2
+    printf '#!/run/current-system/sw/bin/bash\nrepo=%q\nconfig=%q\n' "$repo" "$config" > "$launcher"
+    cat >> "$launcher" <<'SH'
+git -C "$repo/external/Strata" apply --reverse --check "$repo/strata/strata.patch" 2>/dev/null || { echo "Strata patch is not applied; run just build-strata." >&2; exit 1; }
+export STRATA_INLINE_IMAGES_ONLY=1 STRATA_LOCK_CONFIG=1
+printf -v cmd '%q ' exec "$repo/external/Strata/.venv/bin/python" "$repo/external/Strata/terminal/serve/server.py" --engine strata --config "$config" "$@"
+exec nix-shell -I nixpkgs=flake:nixpkgs "$repo/shell.nix" --run "$cmd"
+SH
+    chmod +x -- "$launcher"
+}
+
 deploy() {
     require_strata_submodule
     local profile=/var/lib/strata/current parent bin artifact
@@ -57,14 +69,9 @@ deploy() {
     ln -sfnT -- "$strata/build-q4-lite/strata-qwen4-gguf" "$bin/strata-qwen4-gguf"
     ln -sfnT -- "$strata/build-vision/bin/strata-vision" "$bin/strata-vision"
     printf '#!/run/current-system/sw/bin/bash\nexec %q "$@"\n' "$repo/scripts/prepare-strata-qwen4.sh" > "$bin/strata-prepare-qwen4"
-    printf '#!/run/current-system/sw/bin/bash\nrepo=%q\n' "$repo" > "$bin/strata-qwen4-server"
-    cat >> "$bin/strata-qwen4-server" <<'SH'
-git -C "$repo/external/Strata" apply --reverse --check "$repo/strata/strata.patch" 2>/dev/null || { echo "Strata patch is not applied; run just build-strata." >&2; exit 1; }
-export STRATA_INLINE_IMAGES_ONLY=1 STRATA_LOCK_CONFIG=1
-printf -v cmd '%q ' exec "$repo/external/Strata/.venv/bin/python" "$repo/external/Strata/terminal/serve/server.py" --engine strata --config "$repo/strata/qwen4-35b-a3b.json" "$@"
-exec nix-shell -I nixpkgs=flake:nixpkgs "$repo/shell.nix" --run "$cmd"
-SH
-    chmod +x -- "$bin/strata-prepare-qwen4" "$bin/strata-qwen4-server"
+    install_server_launcher "$bin/strata-qwen4-server" "$repo/strata/qwen4-35b-a3b.json"
+    install_server_launcher "$bin/strata-qwen4-uncensored-server" "$repo/strata/qwen4-35b-a3b-uncensored.json"
+    chmod +x -- "$bin/strata-prepare-qwen4"
     echo "Deployed Strata to $bin. Unload Qwen4 in llama-swap if it is already loaded."
 }
 

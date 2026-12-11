@@ -122,6 +122,10 @@ deploy-strata:
 prepare-strata-qwen4 *args:
     ./scripts/prepare-strata-qwen4.sh "$@"
 
+[positional-arguments]
+prepare-strata-qwen4-uncensored *args:
+    ./scripts/prepare-strata-qwen4.sh --uncensored "$@"
+
 clean-strata:
     ./scripts/strata.sh clean
 

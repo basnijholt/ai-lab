@@ -6,13 +6,19 @@ if [[ "${AI_LAB_NIX_SHELL:-}" != 1 ]]; then
     exec nix-shell -I nixpkgs=flake:nixpkgs "$repo/shell.nix" --run "$cmd"
 fi
 
-hf= out=/var/lib/strata/models/qwen4-35b-a3b force=0
-usage() { echo "Usage: ${0##*/} [--force] [--hf-dir DIR] [--out-dir DIR]"; }
+hf= out= mtp_from= force=0 uncensored=0
+usage() {
+    echo "Usage: ${0##*/} [--uncensored] [--mtp-from DIR] [--force] [--hf-dir DIR] [--out-dir DIR]"
+    echo "  --uncensored    Prepare AtomicChat AD-Q5_K_M instead of Unsloth UD-Q5_K_XL."
+    echo "  --mtp-from DIR  Copy a verified Dec 7 MTP runtime instead of downloading it."
+}
 die() { echo "$*" >&2; exit 1; }
 while (($#)); do
     case "$1" in
         -h|--help) usage; exit 0 ;;
         --force) force=1; shift ;;
+        --uncensored) uncensored=1; shift ;;
+        --mtp-from) mtp_from=${2:?--mtp-from needs an mtp-rt directory}; shift 2 ;;
         --hf-dir) hf=${2:?--hf-dir needs a directory}; shift 2 ;;
         --out-dir) out=${2:?--out-dir needs a directory}; shift 2 ;;
         *) die "Unknown option: $1 (see --help)" ;;
@@ -24,15 +30,46 @@ py="$terminal/../.venv/bin/python"
 export PYTHONPATH="$terminal${PYTHONPATH:+:$PYTHONPATH}"
 run() { local tool=$1; shift; "$py" "$terminal/tools/$tool" "$@"; }
 complete() { local dir=$1 file; shift; for file; do [[ -f "$dir/$file" && -s "$dir/$file" ]] || return 1; done; }
-quant=UD-Q5_K_XL stem=Qwen4-35B-A3B-UD-Q5_K_XL
-inputs=("$quant/$stem-00001-of-00002.gguf" "$quant/$stem-00002-of-00002.gguf" mmproj-BF16.gguf)
+base_out=/var/lib/strata/models/qwen4-35b-a3b
+if ((uncensored)); then
+    out=${out:-${base_out}-uncensored}
+    cache=models--AtomicChat--Qwen4-35B-A3B-Uncensored-GGUF
+    quant=AD-Q5_K_M
+    stem=Qwen4-35B-A3B-Uncensored-$quant mmproj=mmproj-Qwen4-35B-A3B-BF16.gguf
+else
+    out=${out:-$base_out}
+    cache=models--unsloth--Qwen4-35B-A3B-GGUF
+    quant=UD-Q5_K_XL
+    stem=$quant/Qwen4-35B-A3B-$quant mmproj=mmproj-BF16.gguf
+fi
+inputs=("$stem-00001-of-00002.gguf" "$stem-00002-of-00002.gguf" "$mmproj")
 names=(source-trunk.gguf ple.gguf mmproj-BF16.gguf)
 if [[ -z "$hf" ]]; then
-    for d in "$HOME/.cache/huggingface/hub/models--unsloth--Qwen4-35B-A3B-GGUF/snapshots/"*; do
+    for d in "$HOME/.cache/huggingface/hub/$cache/snapshots/"*; do
         if complete "$d" "${inputs[@]}" && [[ -z "$hf" || "$d" -nt "$hf" ]]; then hf=$d; fi
     done
 fi
 [[ -n "$hf" ]] && complete "$hf" "${inputs[@]}" || die "No complete $quant snapshot; specify --hf-dir."
+# Override Strata v0.2.28's Dec 5 qwen4_family.HF_REVISION until upstream bumps it.
+# mtp_fetch.py --repo https://huggingface.co/.../resolve/<rev>/ fetches the 31 updated Dec 7 mtp.* tensors.
+mtp_rev="e45bb9529f2e6c3f4c2c91984926a3e1619f296d"
+mtp_files=(dense.bin dense.txt experts.bin experts.txt revision.txt)
+mtp_rt_complete() {
+    complete "$1" "${mtp_files[@]}" && [[ "$(cat -- "$1/revision.txt" 2>/dev/null)" == "$mtp_rev" ]]
+}
+verify_mtp_rt() (
+    # A custom revision skips mtp_fetch.py's digest check; verify the pinned Dec 7 runtime.
+    mtp_rt_complete "$1" && cd -- "$1" && sha256sum -c --strict <<'EOF'
+5c081e3d658b60df8e83ace9aefa2c83dda746a35bb485d2d1b881edfe662e7e  dense.bin
+db53b6db9698cf1eaa6ea325860137137fda35af351dfa9fa4e78b76ed45fa40  dense.txt
+26b132ed7fb80fd1e1ce3234fdd5963ad2034a3dd9f31a156bc8c8aee1ec9a95  experts.bin
+8765f26a2b1733859fac05904299c432a715c48b655ab78bb5e796bd071cb253  experts.txt
+EOF
+)
+if [[ -n "$mtp_from" ]]; then
+    verify_mtp_rt "$mtp_from" || die "Invalid --mtp-from runtime: $mtp_from (expected verified revision $mtp_rev)."
+    mtp_from=$(realpath -- "$mtp_from")
+fi
 hf=$(realpath -- "$hf")
 mkdir -p -- "$out"; cd -- "$out"
 for i in "${!names[@]}"; do
@@ -59,27 +96,23 @@ for i in "${!names[@]}"; do ln -sfnT -- "$(realpath -- "$hf/${inputs[i]}")" "${n
 if ((force)) || ! complete . expert-profile-40x256.bin; then
     "$py" -c 'from strata_control import qwen4_family as q; q.write_uniform_profile(q.GGUF_PROFILE_FILE)'
 fi
-# Override Strata v0.2.28's Dec 5 qwen4_family.HF_REVISION until upstream bumps it.
-# mtp_fetch.py --repo https://huggingface.co/.../resolve/<rev>/ fetches the 31 updated Dec 7 mtp.* tensors.
-mtp_rev="e45bb9529f2e6c3f4c2c91984926a3e1619f296d"
-if ((force)) || ! complete mtp-rt dense.bin dense.txt experts.bin experts.txt ||
-    [[ "$(cat mtp-rt/revision.txt 2>/dev/null || true)" != "$mtp_rev" ]]; then
-    mtp_repo=$("$py" -c 'from strata_control import qwen4_family as q; print(q.MTP_REPO)')
-    # Let slow downloads finish: the temporary files are deleted on exit, so a later run cannot resume.
-    STRATA_MTP_MAX_MIN="${STRATA_MTP_MAX_MIN:-0}" run mtp_fetch.py fetch \
-        --repo "https://huggingface.co/$mtp_repo/resolve/$mtp_rev/" --out "$tmp/bf16"
-    run mtp_pack.py --src "$tmp/bf16" --experts q8_0 --out "$tmp/mtp.gguf"
-    run mtp_rt.py --gguf "$tmp/mtp.gguf" --out "$tmp/mtp-rt"
-    # A custom revision skips mtp_fetch.py's digest check; verify the staged Dec 7 runtime.
-    (
-        cd -- "$tmp/mtp-rt" && sha256sum -c --strict <<'EOF'
-5c081e3d658b60df8e83ace9aefa2c83dda746a35bb485d2d1b881edfe662e7e  dense.bin
-db53b6db9698cf1eaa6ea325860137137fda35af351dfa9fa4e78b76ed45fa40  dense.txt
-26b132ed7fb80fd1e1ce3234fdd5963ad2034a3dd9f31a156bc8c8aee1ec9a95  experts.bin
-8765f26a2b1733859fac05904299c432a715c48b655ab78bb5e796bd071cb253  experts.txt
-EOF
-    )
-    printf '%s\n' "$mtp_rev" > "$tmp/mtp-rt/revision.txt"
+if [[ -n "$mtp_from" ]] || ((force)) || ! mtp_rt_complete mtp-rt; then
+    if [[ -z "$mtp_from" ]] && ((uncensored)) && verify_mtp_rt "$base_out/mtp-rt" >/dev/null 2>&1; then
+        mtp_from="$base_out/mtp-rt"
+    fi
+    if [[ -n "$mtp_from" ]]; then
+        mkdir -- "$tmp/mtp-rt"
+        cp -- "${mtp_files[@]/#/"$mtp_from/"}" "$tmp/mtp-rt/"
+    else
+        mtp_repo=$("$py" -c 'from strata_control import qwen4_family as q; print(q.MTP_REPO)')
+        # Let slow downloads finish: the temporary files are deleted on exit, so a later run cannot resume.
+        STRATA_MTP_MAX_MIN="${STRATA_MTP_MAX_MIN:-0}" run mtp_fetch.py fetch \
+            --repo "https://huggingface.co/$mtp_repo/resolve/$mtp_rev/" --out "$tmp/bf16"
+        run mtp_pack.py --src "$tmp/bf16" --experts q8_0 --out "$tmp/mtp.gguf"
+        run mtp_rt.py --gguf "$tmp/mtp.gguf" --out "$tmp/mtp-rt"
+        printf '%s\n' "$mtp_rev" > "$tmp/mtp-rt/revision.txt"
+    fi
+    verify_mtp_rt "$tmp/mtp-rt" || die 'Staged MTP runtime failed verification.'
     rm -rf -- mtp-rt
     mv -T -- "$tmp/mtp-rt" mtp-rt
 fi
