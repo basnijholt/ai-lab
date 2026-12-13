@@ -18,8 +18,9 @@
   "reasoning_budget_tokens": 16384,
   "reasoning_close_retry": true,
   "args": [
-    "--conversation-cache-mib", "4096",
+    "--conversation-cache-mib", "6144",
     "--conversation-cache-min-tokens", "8192",
+    "--conversation-cache-slots", "12",
     "--expert-cache", "auto",
     "--expert-profile", "/var/lib/strata/models/qwen4-35b-a3b-uncensored/expert-profile-40x256.bin",
     "--kv", "int8",
