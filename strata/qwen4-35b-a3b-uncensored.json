@@ -33,6 +33,7 @@
     "--prefill", "4096",
     "--spec", "2",
     "--vision",
+    "--vram-reserve-later-mib", "8192",
     "--vram-reserve-mib", "3072"
   ],
   "vision": {
