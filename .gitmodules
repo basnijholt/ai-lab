@@ -19,3 +19,6 @@
 [submodule "external/Strata"]
 	path = external/Strata
 	url = https://github.com/Niko1221/Strata.git
+[submodule "external/glimmer-turbo"]
+	path = external/glimmer-turbo
+	url = https://github.com/NevermindNilas/glimmer-turbo.git
