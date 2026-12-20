@@ -15,6 +15,7 @@ All external projects are managed as git submodules in the `external/` directory
 *   **[agent-cli](https://github.com/basnijholt/agent-cli):** CLI agent tool (used here for its `faster-whisper` ASR server).
 *   **[ComfyUI](https://github.com/Comfy-Org/ComfyUI):** Node-based image and video generation.
 *   **[Strata](https://github.com/Niko1221/Strata):** CUDA inference runtime for Qwen4 on `pc`.
+*   **[Glimmer Turbo](https://github.com/NevermindNilas/glimmer-turbo):** Patched llama.cpp Docker backend for Muse Glimmer on `pc`.
 
 ## 🛠️ Prerequisites
 
@@ -55,7 +56,7 @@ The `justfile` defines all available commands.
 | :--- | :--- | :--- |
 | `just build` | `just b` | Compiles `llama.cpp`, `ik_llama.cpp`, and `ollama` from scratch. |
 | `just rebuild` | `just r` | Incrementally recompiles the llama.cpp variants and Ollama. |
-| `just sync` | `just s` | Updates the six core submodules from their upstream remotes, leaving Strata untouched. |
+| `just sync` | `just s` | Updates the six core submodules from their upstream remotes, leaving Strata and Glimmer Turbo untouched. |
 | `just commit-submodules` | `just cs` | Commits submodule updates with an auto-generated message (only updated modules). |
 | `just clean` | `just c` | Removes build artifacts for the llama.cpp variants and Ollama. |
 
@@ -94,6 +95,58 @@ Native builds default to four parallel jobs. Override with `just build_jobs=8 bu
 *   `just clean-strata` removes the builds.
 
 The `llama-swap` endpoint accepts only inline `data:` image URLs.
+
+### Glimmer Turbo
+
+On `pc`, build the `linux/amd64` image for CUDA `sm_86` as `basnijholt`:
+
+```bash
+git submodule update --init external/glimmer-turbo
+just build-glimmer-turbo
+```
+
+The build tags `local/glimmer-turbo:3e5dfe8-sm86` and sends only the Dockerfile and the pinned Glimmer Turbo patch to Docker.
+It fetches the pinned llama.cpp commit inside the builder without modifying `external/llama.cpp` or running the upstream installer.
+
+Stage the two GGUFs from the [pinned upstream manifest](https://github.com/NevermindNilas/glimmer-turbo/blob/3e5dfe8808c09177b22c5d15e392531f2af3c576/versions.env) as `basnijholt`.
+Skip the download block if both verified files are already in the model directory.
+Otherwise, unload Turbo first: the block downloads and replaces both files.
+The files must be readable by UID 1000 and must not be symlinks outside the model directory.
+
+```bash
+(
+    set -euo pipefail
+    umask 077
+    models=/home/basnijholt/.local/share/glimmer-turbo/models
+    base=https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-GGUF/resolve/916bf4e6737f6e99751310a7d4c569f21da516aa
+    target=Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+    draft=dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+    mkdir -p -- "$models"
+    cd -- "$models"
+    for file in "$target" "$draft"; do
+        curl --fail --location --retry 3 --output "$file.part" "$base/$file"
+    done
+    sha256sum --check <<EOF
+ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91  $target.part
+f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664f461d2  $draft.part
+EOF
+    mv -fT -- "$target.part" "$target"
+    mv -fT -- "$draft.part" "$draft"
+)
+```
+
+Once the `dotfiles` NixOS wiring has created `/var/lib/glimmer-turbo`, install the launcher on `pc` as `basnijholt`:
+
+```bash
+just deploy-glimmer-turbo
+```
+
+To reuse an existing build, pass its local tag or image ID to `just deploy-glimmer-turbo`.
+Use only images you trust: the `linux/amd64` platform and `turbo.sha` and `llama.sha` label checks catch version mismatches, not forged images.
+Deploy atomically installs a launcher pinned to the immutable image ID at `/var/lib/glimmer-turbo/current/bin/glimmer-turbo`.
+The launcher needs no checkout or Nix shell after installation, never pulls, and runs with container networking disabled.
+Docker's scheduled prune retains all `turbo.sha`-labeled images, including untagged rebuilds, so retire obsolete images separately.
+With NVIDIA CDI device `nvidia.com/gpu=0` available, unload any running Turbo instance and select `muse-glimmer:1.5-30b-turbo` explicitly in llama-swap.
 
 ## ⚙️ Configuration
 

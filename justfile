@@ -23,7 +23,7 @@ build: build-llama build-ik build-ollama install-bin
 # Rebuild the llama.cpp variants and Ollama incrementally
 rebuild: rebuild-llama rebuild-ik rebuild-ollama install-bin
 
-# Update the core repositories (Strata is synced separately)
+# Update the core repositories (Strata and Glimmer Turbo are managed separately)
 sync: sync-llama sync-ik sync-ollama sync-kokoro sync-agent-cli sync-comfyui
 
 # Clean the llama.cpp and Ollama build artifacts
@@ -131,6 +131,19 @@ clean-strata:
 
 sync-strata:
     ./scripts/strata.sh sync
+
+# ==========================================
+# Glimmer Turbo
+# ==========================================
+
+# Build the pinned CUDA image for pc
+build-glimmer-turbo:
+    ./scripts/glimmer-turbo.sh build
+
+# Install the launcher, optionally selecting a matching local image
+[positional-arguments]
+deploy-glimmer-turbo *args:
+    ./scripts/glimmer-turbo.sh deploy "$@"
 
 # ==========================================
 # llama.cpp
