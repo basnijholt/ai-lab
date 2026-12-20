@@ -109,7 +109,8 @@ The build tags `local/glimmer-turbo:3e5dfe8-sm86` and sends only the Dockerfile 
 It fetches the pinned llama.cpp commit inside the builder without modifying `external/llama.cpp` or running the upstream installer.
 
 Stage the two GGUFs from the [pinned upstream manifest](https://github.com/NevermindNilas/glimmer-turbo/blob/3e5dfe8808c09177b22c5d15e392531f2af3c576/versions.env) as `basnijholt`.
-Keep any already verified copies and unload Turbo before replacing its weights.
+Skip the download block if both verified files are already in the model directory.
+Otherwise, unload Turbo first: the block downloads and replaces both files.
 The files must be readable by UID 1000 and must not be symlinks outside the model directory.
 
 ```bash
