@@ -25,6 +25,13 @@ RUN git -C /src apply /tmp/glimmer-turbo.patch \
 FROM nvidia/cuda@sha256:4fe619e1c198e6d82e08f4a4e6e8186443a4a3692a38fa120a7c2d78aafebead
 LABEL turbo.sha=3e5dfe8808c09177b22c5d15e392531f2af3c576 \
       llama.sha=e922afc6eaafefa3aafe1ef5a806643171b46841
+RUN apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+        -o Dir::Etc::sourceparts=- update \
+    && DEBIAN_FRONTEND=noninteractive \
+        apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources \
+        -o Dir::Etc::sourceparts=- install -y --no-install-recommends \
+        libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/bin/ /out/bin/
 ENV LD_LIBRARY_PATH=/out/bin:/usr/local/nvidia/lib64:/usr/local/cuda/lib64:/usr/local/nvidia/lib \
     OMP_NUM_THREADS=2
